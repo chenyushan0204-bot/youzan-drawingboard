@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Youzan Drawingboard · 有赞 CSM 专属飞书画板</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,system-ui,"PingFang SC","Noto Sans SC",sans-serif;background:#F5F5F5;color:#1A1A1A}
+.header{background:#FFF;border-bottom:1px solid #E8E8E8;padding:20px 24px 0;position:sticky;top:0;z-index:10}
+.header-top{display:flex;align-items:baseline;gap:16px;margin-bottom:4px}
+h1{font-size:22px;font-weight:900}
+.header-sub{font-size:13px;color:#AAA}
+.tabs{display:flex;gap:0;margin-top:12px}
+.tab{padding:12px 24px;font-size:14px;font-weight:700;cursor:pointer;border:none;background:none;color:#888;border-bottom:3px solid transparent;transition:all .15s}
+.tab:hover{color:#333}
+.tab.active{color:#1A1A1A;border-bottom-color:#1A1A1A}
+.tab .count{font-size:11px;color:#CCC;font-weight:400;margin-left:4px}
+.tab.active .count{color:#888}
+.content{padding:24px}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:16px;max-width:1800px;margin:0 auto}
+.card{background:#FFF;border-radius:12px;overflow:hidden;border:1px solid #E8E8E8;transition:box-shadow .2s}
+.card:hover{box-shadow:0 4px 20px rgba(0,0,0,.07)}
+.card-inner{padding:16px}
+.card-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.num{font-size:11px;font-weight:800;color:#CCC;letter-spacing:.5px}
+.type-tag-in{font-size:10px;font-weight:700;color:#4361EE;background:#EEF2FF;padding:2px 8px;border-radius:4px;letter-spacing:.5px}
+.type-tag-out{font-size:10px;font-weight:700;color:#D4732A;background:#FFF3E8;padding:2px 8px;border-radius:4px;letter-spacing:.5px}
+.name-cn{font-size:18px;font-weight:900;line-height:1.3;margin-bottom:2px}
+.name-en{font-size:12px;color:#AAA;margin-bottom:8px}
+.scene{font-size:11px;color:#666;margin-bottom:10px;line-height:1.6}
+.scene-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.scene-tag{font-size:11px;color:#888;background:#F3F3F3;padding:2px 8px;border-radius:4px}
+.theme-row{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.theme-label{font-size:11px;color:#BBB;white-space:nowrap}
+.theme-opts{display:flex;gap:8px}
+.theme-opt{display:flex;align-items:center;gap:5px;cursor:pointer;padding:4px 8px;border-radius:6px;border:1.5px solid transparent;transition:all .12s;background:none}
+.theme-opt:hover{background:#F5F5F5}
+.theme-opt.active{border-color:#1A1A1A;background:#F8F8F8}
+.theme-opt-name{font-size:11px;color:#666}
+.theme-opt.active .theme-opt-name{color:#1A1A1A;font-weight:700}
+.swatches{display:flex;gap:3px}
+.sw{width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.08)}
+.preview{border-top:1px solid #F0F0F0;background:#FAFAFA;padding:16px}
+.preview svg{width:100%;height:auto;display:block;border-radius:6px}
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="header-top">
+    <h1>Youzan Drawingboard</h1>
+    <span class="header-sub">有赞 CSM 专属飞书画板 · 写完文档自动配图</span>
+  </div>
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('in',this)">对内场景<span class="count">5</span></button>
+    <button class="tab" onclick="switchTab('out',this)">对外场景<span class="count">4</span></button>
+  </div>
+</div>
+
+<div class="content">
+  <div id="tab-in" class="tab-panel active"><div class="grid" id="grid-in"></div></div>
+  <div id="tab-out" class="tab-panel"><div class="grid" id="grid-out"></div></div>
+</div>
+
+<script>
+// ─── HELPERS ────────────────────────────────────────
+// 飞书不支持透明度，用白底混合得到 6 位 hex 实色
+function tint(hex, alphaHex) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  const a = parseInt(alphaHex, 16) / 255;
+  const mix = v => Math.round(v * a + 255 * (1 - a)).toString(16).padStart(2, '0');
+  return '#' + mix(r) + mix(g) + mix(b);
+}
+
+// ─── DATA ───────────────────────────────────────────
+const LAYOUTS = [
+  // ── 对内 ──
+  {
+    id:'merchant-profile', n:'01', type:'in',
+    cn:'商家画像卡', en:'Merchant Profile',
+    scene:'访前备考 · 商家盘点 · 新商家建档 · 商家洞察',
+    triggers:['商家名+行业','GMV / 版本 / 到期','健康度 / 生命周期','机会点 / 风险点'],
+    themes:[
+      {name:'暖棕',sw:['#5C4033','#C17F4A','#FAF3E8'],
+       svg:`<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="260" fill="#FDFAF5"/>
+<rect width="520" height="54" fill="#5C4033"/>
+<rect x="14" y="6" width="370" height="22" rx="3" fill="#4A3328"/>
+<text x="20" y="22" font-size="14" font-weight="700" fill="#FAF3E8">某餐饮连锁品牌</text>
+<text x="502" y="18" font-size="10" fill="#C4A882" text-anchor="end">健康度</text>
+<text x="502" y="38" font-size="20" font-weight="700" fill="#FAF3E8" text-anchor="end">72</text>
+<rect x="18" y="33" width="44" height="14" rx="7" fill="#C17F4A"/><text x="40" y="44" font-size="10" fill="#FAF3E8" text-anchor="middle">餐饮</text>
+<rect x="68" y="33" width="44" height="14" rx="7" fill="#8B6347"/><text x="90" y="44" font-size="10" fill="#FAF3E8" text-anchor="middle">旗舰版</text>
+${[['行业','餐饮·连锁门店'],['地区','浙江·杭州'],['GMV','¥82,000/月'],['版本','旗舰版'],['到期','2026-08-15'],['状态','M6 客情期']].map((f,i)=>{
+  const c=i%3,r=Math.floor(i/3),x=14+c*170,y=66+r*66;
+  return `<rect x="${x}" y="${y}" width="158" height="52" rx="5" fill="#FFF"/>
+<rect x="${x+8}" y="${y+8}" width="38" height="13" rx="4" fill="#F5E8D5"/>
+<text x="${x+27}" y="${y+19}" font-size="9" fill="#8B6347" text-anchor="middle">${f[0]}</text>
+<text x="${x+10}" y="${y+40}" font-size="12" font-weight="600" fill="#3A2A1A">${f[1]}</text>`;}).join('')}
+<rect x="14" y="202" width="240" height="50" rx="5" fill="#E8F5E9"/>
+<text x="26" y="219" font-size="10" font-weight="700" fill="#2A7A4A">✦ 机会点</text>
+<text x="26" y="235" font-size="10" fill="#2C5C3C">· 会员卡使用率低，激活空间大</text>
+<text x="26" y="249" font-size="10" fill="#2C5C3C">· 分销员体系未开通</text>
+<rect x="266" y="202" width="240" height="50" rx="5" fill="#FFF3E0"/>
+<text x="278" y="219" font-size="10" font-weight="700" fill="#B06020">⚠ 风险点</text>
+<text x="278" y="235" font-size="10" fill="#7A4010">· 近3月GMV下滑11%</text>
+<text x="278" y="249" font-size="10" fill="#7A4010">· 续费窗口仅剩60天</text>
+</svg>`},
+      {name:'商务蓝',sw:['#1B3F6B','#3A7BD5','#EEF3FA'],
+       svg:`<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="260" fill="#F5F8FF"/>
+<rect width="520" height="54" fill="#1B3F6B"/>
+<rect x="14" y="6" width="370" height="22" rx="3" fill="#153258"/>
+<text x="20" y="22" font-size="14" font-weight="700" fill="#FFFFFF">某餐饮连锁品牌</text>
+<text x="502" y="18" font-size="10" fill="#7AA8D8" text-anchor="end">健康度</text>
+<text x="502" y="38" font-size="20" font-weight="700" fill="#FFF" text-anchor="end">72</text>
+<rect x="18" y="33" width="44" height="14" rx="7" fill="#3A7BD5"/><text x="40" y="44" font-size="10" fill="#FFF" text-anchor="middle">餐饮</text>
+<rect x="68" y="33" width="44" height="14" rx="7" fill="#1F5A9E"/><text x="90" y="44" font-size="10" fill="#FFF" text-anchor="middle">旗舰版</text>
+${[['行业','餐饮·连锁门店'],['地区','浙江·杭州'],['GMV','¥82,000/月'],['版本','旗舰版'],['到期','2026-08-15'],['状态','M6 客情期']].map((f,i)=>{
+  const c=i%3,r=Math.floor(i/3),x=14+c*170,y=66+r*66;
+  return `<rect x="${x}" y="${y}" width="158" height="52" rx="5" fill="#FFF"/>
+<rect x="${x+8}" y="${y+8}" width="38" height="13" rx="4" fill="#E0ECFF"/>
+<text x="${x+27}" y="${y+19}" font-size="9" fill="#2A5A9E" text-anchor="middle">${f[0]}</text>
+<text x="${x+10}" y="${y+40}" font-size="12" font-weight="600" fill="#1A2E4A">${f[1]}</text>`;}).join('')}
+<rect x="14" y="202" width="240" height="50" rx="5" fill="#E0F4FF"/>
+<text x="26" y="219" font-size="10" font-weight="700" fill="#1A5276">✦ 机会点</text>
+<text x="26" y="235" font-size="10" fill="#1A3A5C">· 会员卡使用率低，激活空间大</text>
+<text x="26" y="249" font-size="10" fill="#1A3A5C">· 分销员体系未开通</text>
+<rect x="266" y="202" width="240" height="50" rx="5" fill="#FFF3E0"/>
+<text x="278" y="219" font-size="10" font-weight="700" fill="#B06020">⚠ 风险点</text>
+<text x="278" y="235" font-size="10" fill="#7A4010">· 近3月GMV下滑11%</text>
+<text x="278" y="249" font-size="10" fill="#7A4010">· 续费窗口仅剩60天</text>
+</svg>`},
+      {name:'简约灰',sw:['#333','#666','#F7F7F7'],
+       svg:`<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="260" fill="#F7F7F7"/>
+<rect width="520" height="54" fill="#333"/>
+<rect x="14" y="6" width="370" height="22" rx="3" fill="#2A2A2A"/>
+<text x="20" y="22" font-size="14" font-weight="700" fill="#FFF">某餐饮连锁品牌</text>
+<text x="502" y="18" font-size="10" fill="#999" text-anchor="end">健康度</text>
+<text x="502" y="38" font-size="20" font-weight="700" fill="#FFF" text-anchor="end">72</text>
+<rect x="18" y="33" width="44" height="14" rx="7" fill="#555"/><text x="40" y="44" font-size="10" fill="#FFF" text-anchor="middle">餐饮</text>
+<rect x="68" y="33" width="44" height="14" rx="7" fill="#444"/><text x="90" y="44" font-size="10" fill="#FFF" text-anchor="middle">旗舰版</text>
+${[['行业','餐饮·连锁门店'],['地区','浙江·杭州'],['GMV','¥82,000/月'],['版本','旗舰版'],['到期','2026-08-15'],['状态','M6 客情期']].map((f,i)=>{
+  const c=i%3,r=Math.floor(i/3),x=14+c*170,y=66+r*66;
+  return `<rect x="${x}" y="${y}" width="158" height="52" rx="5" fill="#FFF"/>
+<rect x="${x+8}" y="${y+8}" width="38" height="13" rx="4" fill="#EBEBEB"/>
+<text x="${x+27}" y="${y+19}" font-size="9" fill="#555" text-anchor="middle">${f[0]}</text>
+<text x="${x+10}" y="${y+40}" font-size="12" font-weight="600" fill="#222">${f[1]}</text>`;}).join('')}
+<rect x="14" y="202" width="240" height="50" rx="5" fill="#E8F0E8"/>
+<text x="26" y="219" font-size="10" font-weight="700" fill="#2A5A2A">✦ 机会点</text>
+<text x="26" y="235" font-size="10" fill="#2A3A2A">· 会员卡使用率低，激活空间大</text>
+<text x="26" y="249" font-size="10" fill="#2A3A2A">· 分销员体系未开通</text>
+<rect x="266" y="202" width="240" height="50" rx="5" fill="#F5F0E0"/>
+<text x="278" y="219" font-size="10" font-weight="700" fill="#6A4A10">⚠ 风险点</text>
+<text x="278" y="235" font-size="10" fill="#4A3010">· 近3月GMV下滑11%</text>
+<text x="278" y="249" font-size="10" fill="#4A3010">· 续费窗口仅剩60天</text>
+</svg>`},
+    ]
+  },
+
+  {
+    id:'visit-review', n:'02', type:'in',
+    cn:'访后复盘卡', en:'Visit Review',
+    scene:'访后复盘报告 · 录音分析摘要 · 能力评估记录',
+    triggers:['拜访类型 + 日期','关键时刻','亮点 / 问题','下步行动 / 改进建议'],
+    themes:[
+      {name:'深蓝',sw:['#1C2B3A','#4FC3F7','#EEF3FA'],
+       svg:`<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="280" fill="#F0F4FA"/>
+<rect width="520" height="52" fill="#1C2B3A"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">访后复盘 · 客情恢复拜访</text>
+<text x="18" y="40" font-size="11" fill="#90A4AE">拜访人：小A  ·  某餐饮连锁  ·  2026-06-15  ·  时长 42min</text>
+<text x="492" y="26" font-size="10" fill="#4FC3F7" text-anchor="end">综合评分</text>
+<text x="510" y="46" font-size="22" font-weight="700" fill="#4FC3F7" text-anchor="end">7.8</text>
+${[['亮点','#27AE8F',['探需环节占比 68%，远超平均','成功引出三个关键痛点','案例匹配精准，客户主动追问']],
+   ['待改进','#E67E22',['方案推进过早，关系尚未建稳','录音后段出现沉默超 3min']],
+   ['下步行动','#4FC3F7',['本周内发送案例资料','下周三约下次拜访']]].map(([t,c,items],i)=>{
+  const x=14+i*170,y=62;
+  return `<rect x="${x}" y="${y}" width="158" height="208" rx="6" fill="#FFF"/>
+<rect x="${x}" y="${y}" width="158" height="26" rx="6" fill="${tint(c,'18')}"/>
+<rect x="${x+10}" y="${y+8}" width="6" height="12" rx="2" fill="${c}"/>
+<text x="${x+22}" y="${y+19}" font-size="11" font-weight="700" fill="${c}">${t}</text>
+${items.map((item,j)=>`<rect x="${x+10}" y="${y+34+j*34}" width="138" height="26" rx="4" fill="#F8F9FC"/>
+<text x="${x+18}" y="${y+51+j*34}" font-size="10" fill="#2C3E50">${item}</text>`).join('')}`;}).join('')}
+</svg>`},
+      {name:'暖白',sw:['#2C2C2C','#C17F4A','#FAFAFA'],
+       svg:`<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="280" fill="#FAFAFA"/>
+<rect width="520" height="52" fill="#2C2C2C"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">访后复盘 · 客情恢复拜访</text>
+<text x="18" y="40" font-size="11" fill="#999">拜访人：小A  ·  某餐饮连锁  ·  2026-06-15  ·  时长 42min</text>
+<text x="492" y="26" font-size="10" fill="#C17F4A" text-anchor="end">综合评分</text>
+<text x="510" y="46" font-size="22" font-weight="700" fill="#C17F4A" text-anchor="end">7.8</text>
+${[['亮点','#27AE60',['探需环节占比 68%，远超平均','成功引出三个关键痛点','案例匹配精准，客户主动追问']],
+   ['待改进','#E67E22',['方案推进过早，关系尚未建稳','录音后段出现沉默超 3min']],
+   ['下步行动','#C17F4A',['本周内发送案例资料','下周三约下次拜访']]].map(([t,c,items],i)=>{
+  const x=14+i*170,y=62;
+  return `<rect x="${x}" y="${y}" width="158" height="208" rx="6" fill="#FFF" stroke="#E8E8E8" stroke-width="1"/>
+<rect x="${x}" y="${y}" width="158" height="26" rx="6" fill="${tint(c,'15')}"/>
+<rect x="${x+10}" y="${y+8}" width="6" height="12" rx="2" fill="${c}"/>
+<text x="${x+22}" y="${y+19}" font-size="11" font-weight="700" fill="${c}">${t}</text>
+${items.map((item,j)=>`<rect x="${x+10}" y="${y+34+j*34}" width="138" height="26" rx="4" fill="#F8F8F8"/>
+<text x="${x+18}" y="${y+51+j*34}" font-size="10" fill="#333">${item}</text>`).join('')}`;}).join('')}
+</svg>`},
+      {name:'墨绿',sw:['#1A3A2A','#27AE8F','#F0FAF5'],
+       svg:`<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="280" fill="#F0FAF5"/>
+<rect width="520" height="52" fill="#1A3A2A"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">访后复盘 · 客情恢复拜访</text>
+<text x="18" y="40" font-size="11" fill="#7ABFA0">拜访人：小A  ·  某餐饮连锁  ·  2026-06-15  ·  时长 42min</text>
+<text x="492" y="26" font-size="10" fill="#27AE8F" text-anchor="end">综合评分</text>
+<text x="510" y="46" font-size="22" font-weight="700" fill="#27AE8F" text-anchor="end">7.8</text>
+${[['亮点','#1A7A4A',['探需环节占比 68%，远超平均','成功引出三个关键痛点','案例匹配精准，客户主动追问']],
+   ['待改进','#D4830A',['方案推进过早，关系尚未建稳','录音后段出现沉默超 3min']],
+   ['下步行动','#27AE8F',['本周内发送案例资料','下周三约下次拜访']]].map(([t,c,items],i)=>{
+  const x=14+i*170,y=62;
+  return `<rect x="${x}" y="${y}" width="158" height="208" rx="6" fill="#FFF"/>
+<rect x="${x}" y="${y}" width="158" height="26" rx="6" fill="${tint(c,'18')}"/>
+<rect x="${x+10}" y="${y+8}" width="6" height="12" rx="2" fill="${c}"/>
+<text x="${x+22}" y="${y+19}" font-size="11" font-weight="700" fill="${c}">${t}</text>
+${items.map((item,j)=>`<rect x="${x+10}" y="${y+34+j*34}" width="138" height="26" rx="4" fill="#F0FAF5"/>
+<text x="${x+18}" y="${y+51+j*34}" font-size="10" fill="#1A2E25">${item}</text>`).join('')}`;}).join('')}
+</svg>`},
+    ]
+  },
+
+  {
+    id:'kpi-dashboard', n:'03', type:'in',
+    cn:'数据看板', en:'KPI Dashboard',
+    scene:'月度业绩汇报 · 交付率监控 · 续费率追踪 · QBR数据',
+    triggers:['百分比 + 达标/未达标','交付率/回访率/续费率','完成率/目标/KPI','GMV环比'],
+    themes:[
+      {name:'深色',sw:['#1C2B3A','#27AE8F','#4FC3F7'],
+       svg:`<svg viewBox="0 0 520 240" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="240" fill="#1C2B3A"/>
+<text x="16" y="24" font-size="12" font-weight="700" fill="#FFF">2026 年 6 月 · 业绩看板</text>
+<text x="504" y="24" font-size="11" fill="#4FC3F7" text-anchor="end">浙云大区</text>
+${[['交付率','87.3%','#27AE8F'],['回访达标','92.1%','#27AE8F'],['续费率','76.4%','#E8853A'],['GMV完成','103.2%','#27AE8F']].map((k,i)=>{
+  const x=12+i*127;
+  return `<rect x="${x}" y="36" width="115" height="68" rx="6" fill="#243447"/>
+<text x="${x+58}" y="62" font-size="20" font-weight="700" fill="#FFF" text-anchor="middle">${k[1]}</text>
+<text x="${x+58}" y="78" font-size="10" fill="#90A4AE" text-anchor="middle">${k[0]}</text>
+<rect x="${x+20}" y="90" width="75" height="6" rx="3" fill="${tint(k[2],'40')}"/>
+<text x="${x+58}" y="101" font-size="10" fill="${k[2]}" text-anchor="middle">● 达标</text>`;}).join('')}
+<text x="16" y="130" font-size="10" font-weight="700" fill="#607080">进度详情</text>
+${[['场景交付率',87,'#4FC3A1'],['必访池覆盖',92,'#4FC3A1'],['金额续费率',76,'#E8853A'],['案例完成',60,'#E8853A']].map((p,i)=>{
+  const y=142+i*22;
+  return `<text x="16" y="${y+10}" font-size="10" fill="#90A4AE">${p[0]}</text>
+<rect x="130" y="${y}" width="340" height="14" rx="7" fill="#0F2A45"/>
+<rect x="130" y="${y}" width="${340*p[1]/100}" height="14" rx="7" fill="${p[2]}"/>
+<text x="480" y="${y+10}" font-size="10" fill="${p[2]}" text-anchor="end">${p[1]}%</text>`;}).join('')}
+</svg>`},
+      {name:'亮色',sw:['#F5F7FA','#2E86C1','#27AE60'],
+       svg:`<svg viewBox="0 0 520 240" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="240" fill="#F5F7FA"/>
+<text x="16" y="24" font-size="12" font-weight="700" fill="#2C3E50">2026 年 6 月 · 业绩看板</text>
+<text x="504" y="24" font-size="11" fill="#2E86C1" text-anchor="end">浙云大区</text>
+${[['交付率','87.3%','#27AE60'],['回访达标','92.1%','#27AE60'],['续费率','76.4%','#F39C12'],['GMV完成','103.2%','#27AE60']].map((k,i)=>{
+  const x=12+i*127;
+  return `<rect x="${x}" y="36" width="115" height="68" rx="6" fill="#FFF" stroke="#E8E8E8" stroke-width="1"/>
+<text x="${x+58}" y="62" font-size="20" font-weight="700" fill="#2C3E50" text-anchor="middle">${k[1]}</text>
+<text x="${x+58}" y="78" font-size="10" fill="#7F8C8D" text-anchor="middle">${k[0]}</text>
+<text x="${x+58}" y="100" font-size="10" fill="${k[2]}" text-anchor="middle">● 达标</text>`;}).join('')}
+<text x="16" y="130" font-size="10" font-weight="700" fill="#AAA">进度详情</text>
+${[['场景交付率',87,'#2E86C1'],['必访池覆盖',92,'#2E86C1'],['金额续费率',76,'#F39C12'],['案例完成',60,'#F39C12']].map((p,i)=>{
+  const y=142+i*22;
+  return `<text x="16" y="${y+10}" font-size="10" fill="#7F8C8D">${p[0]}</text>
+<rect x="130" y="${y}" width="340" height="14" rx="7" fill="#E8EDF2"/>
+<rect x="130" y="${y}" width="${340*p[1]/100}" height="14" rx="7" fill="${p[2]}"/>
+<text x="480" y="${y+10}" font-size="10" fill="${p[2]}" text-anchor="end">${p[1]}%</text>`;}).join('')}
+</svg>`},
+      {name:'蓝绿',sw:['#1A3A5C','#27AE8F','#EBF5FB'],
+       svg:`<svg viewBox="0 0 520 240" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="240" fill="#1A3A5C"/>
+<text x="16" y="24" font-size="12" font-weight="700" fill="#FFF">2026 年 6 月 · 业绩看板</text>
+<text x="504" y="24" font-size="11" fill="#4FC3A1" text-anchor="end">浙云大区</text>
+${[['交付率','87.3%','#27AE8F'],['回访达标','92.1%','#27AE8F'],['续费率','76.4%','#E8853A'],['GMV完成','103.2%','#27AE8F']].map((k,i)=>{
+  const x=12+i*127;
+  return `<rect x="${x}" y="36" width="115" height="68" rx="6" fill="#1F4E7A"/>
+<text x="${x+58}" y="62" font-size="20" font-weight="700" fill="#FFF" text-anchor="middle">${k[1]}</text>
+<text x="${x+58}" y="78" font-size="10" fill="#A8C4DC" text-anchor="middle">${k[0]}</text>
+<text x="${x+58}" y="101" font-size="10" fill="${k[2]}" text-anchor="middle">● 达标</text>`;}).join('')}
+<text x="16" y="130" font-size="10" font-weight="700" fill="#4A7A9A">进度详情</text>
+${[['场景交付率',87,'#4FC3A1'],['必访池覆盖',92,'#4FC3A1'],['金额续费率',76,'#E8853A'],['案例完成',60,'#E8853A']].map((p,i)=>{
+  const y=142+i*22;
+  return `<text x="16" y="${y+10}" font-size="10" fill="#A8C4DC">${p[0]}</text>
+<rect x="130" y="${y}" width="340" height="14" rx="7" fill="#0F2A45"/>
+<rect x="130" y="${y}" width="${340*p[1]/100}" height="14" rx="7" fill="${p[2]}"/>
+<text x="480" y="${y+10}" font-size="10" fill="${p[2]}" text-anchor="end">${p[1]}%</text>`;}).join('')}
+</svg>`},
+    ]
+  },
+
+  {
+    id:'milestone-timeline', n:'04', type:'in',
+    cn:'里程碑时间线', en:'Milestone Timeline',
+    scene:'新商家交付阶段 · 带教节点追踪 · 项目推进计划',
+    triggers:['M1 / M2 / M4 / M9','里程碑 / 节点 / 阶段','新人入职 / 保护期','时间线 / 第X周'],
+    themes:[
+      {name:'暖橙',sw:['#8B4513','#E67E22','#FEF8F0'],
+       svg:`<svg viewBox="0 0 520 210" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="210" fill="#FEF8F0"/>
+<text x="16" y="22" font-size="12" font-weight="700" fill="#8B4513">新商家交付里程碑</text>
+<rect x="40" y="90" width="440" height="4" rx="2" fill="#E67E22"/>
+${[['M1',60,'新签上线','建档·装修·商品上架'],['M2',180,'首次盘点','PROMT维度·选场景'],['M4',300,'场景交付','主场景达标·插件开通'],['M9',420,'健康稳定','满意度调研·续费铺垫']].map(([l,cx,t,d],i)=>{
+  const top=i%2===0;
+  return `<circle cx="${cx}" cy="92" r="10" fill="#8B4513"/>
+<text x="${cx}" y="96" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">${l}</text>
+<line x1="${cx}" y1="${top?82:102}" x2="${cx}" y2="${top?56:128}" stroke="#E67E22" stroke-width="1.5" stroke-dasharray="3,3"/>
+<rect x="${cx-56}" y="${top?24:130}" width="112" height="44" rx="5" fill="#FFF" stroke="#E67E22" stroke-width="1"/>
+<text x="${cx}" y="${top?42:148}" font-size="11" font-weight="700" fill="#8B4513" text-anchor="middle">${t}</text>
+<text x="${cx}" y="${top?58:164}" font-size="10" fill="#A07040" text-anchor="middle">${d}</text>`;}).join('')}
+<text x="260" y="198" font-size="10" fill="#C0965A" text-anchor="middle">交付标准：场景达标 + AI质检≥4分 + 盘点录音上传</text>
+</svg>`},
+      {name:'清蓝',sw:['#1A5276','#2E86C1','#EBF5FB'],
+       svg:`<svg viewBox="0 0 520 210" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="210" fill="#EBF5FB"/>
+<text x="16" y="22" font-size="12" font-weight="700" fill="#1A5276">新商家交付里程碑</text>
+<rect x="40" y="90" width="440" height="4" rx="2" fill="#2E86C1"/>
+${[['M1',60,'新签上线','建档·装修·商品上架'],['M2',180,'首次盘点','PROMT维度·选场景'],['M4',300,'场景交付','主场景达标·插件开通'],['M9',420,'健康稳定','满意度调研·续费铺垫']].map(([l,cx,t,d],i)=>{
+  const top=i%2===0;
+  return `<circle cx="${cx}" cy="92" r="10" fill="#1A5276"/>
+<text x="${cx}" y="96" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">${l}</text>
+<line x1="${cx}" y1="${top?82:102}" x2="${cx}" y2="${top?56:128}" stroke="#2E86C1" stroke-width="1.5" stroke-dasharray="3,3"/>
+<rect x="${cx-56}" y="${top?24:130}" width="112" height="44" rx="5" fill="#FFF" stroke="#2E86C1" stroke-width="1"/>
+<text x="${cx}" y="${top?42:148}" font-size="11" font-weight="700" fill="#1A5276" text-anchor="middle">${t}</text>
+<text x="${cx}" y="${top?58:164}" font-size="10" fill="#5A8AB0" text-anchor="middle">${d}</text>`;}).join('')}
+<text x="260" y="198" font-size="10" fill="#7AAAC8" text-anchor="middle">交付标准：场景达标 + AI质检≥4分 + 盘点录音上传</text>
+</svg>`},
+      {name:'简黑',sw:['#1A1A1A','#888','#F5F5F5'],
+       svg:`<svg viewBox="0 0 520 210" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="210" fill="#FFF"/>
+<text x="16" y="22" font-size="12" font-weight="700" fill="#1A1A1A">新商家交付里程碑</text>
+<rect x="40" y="90" width="440" height="4" rx="2" fill="#888"/>
+${[['M1',60,'新签上线','建档·装修·商品上架'],['M2',180,'首次盘点','PROMT维度·选场景'],['M4',300,'场景交付','主场景达标·插件开通'],['M9',420,'健康稳定','满意度调研·续费铺垫']].map(([l,cx,t,d],i)=>{
+  const top=i%2===0;
+  return `<circle cx="${cx}" cy="92" r="10" fill="#1A1A1A"/>
+<text x="${cx}" y="96" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">${l}</text>
+<line x1="${cx}" y1="${top?82:102}" x2="${cx}" y2="${top?56:128}" stroke="#CCC" stroke-width="1.5" stroke-dasharray="3,3"/>
+<rect x="${cx-56}" y="${top?24:130}" width="112" height="44" rx="5" fill="#F5F5F5" stroke="#DDD" stroke-width="1"/>
+<text x="${cx}" y="${top?42:148}" font-size="11" font-weight="700" fill="#222" text-anchor="middle">${t}</text>
+<text x="${cx}" y="${top?58:164}" font-size="10" fill="#666" text-anchor="middle">${d}</text>`;}).join('')}
+<text x="260" y="198" font-size="10" fill="#AAA" text-anchor="middle">交付标准：场景达标 + AI质检≥4分 + 盘点录音上传</text>
+</svg>`},
+    ]
+  },
+
+  {
+    id:'case-internal', n:'05', type:'in',
+    cn:'内部案例卡', en:'Internal Case Card',
+    scene:'案例提报材料 · 案例库存档 · 案例初审辅助',
+    triggers:['案例 + 商家名','核心问题 / 解决方案 / 成果','亮点 / 可复制','行业 + 模式 + 成果数字'],
+    themes:[
+      {name:'深蓝',sw:['#1C2B3A','#4FC3F7','#EEF3FA'],
+       svg:`<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="280" fill="#F0F4FA"/>
+<rect width="520" height="52" fill="#1C2B3A"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">某美业连锁 · A 类案例</text>
+<text x="18" y="40" font-size="11" fill="#90A4AE">美业 · 连锁门店 · 旗舰版 · 浙江杭州</text>
+<rect x="460" y="12" width="48" height="28" rx="5" fill="#4FC3F7"/><text x="484" y="30" font-size="11" font-weight="700" fill="#1C2B3A" text-anchor="middle">A 类</text>
+${[['核心问题','#E8853A','会员体系运营缺失，老客复购率不足 15%，新客获取成本持续升高'],
+   ['解决方案','#4FC3F7','搭建会员积分 + 储值体系，配合碰碰贴引流，开通分销员激励'],
+   ['最终成果','#27AE8F','月GMV从 8.2万增至 13.6万（+66%），会员复购率升至 38%']].map(([t,c,txt],i)=>{
+  const y=62+i*62;
+  return `<rect x="14" y="${y}" width="492" height="52" rx="5" fill="#FFF"/>
+<rect x="14" y="${y}" width="5" height="52" rx="2" fill="${c}"/>
+<text x="28" y="${y+18}" font-size="10" font-weight="700" fill="${c}">${t}</text>
+<text x="28" y="${y+36}" font-size="11" fill="#2C3E50">${txt}</text>`;}).join('')}
+<rect x="14" y="256" width="492" height="20" rx="4" fill="#E8EEF5"/>
+<text x="18" y="270" font-size="10" fill="#888">可复制亮点：储值 + 积分双轮驱动  ·  适用行业：美业 / 餐饮 / 零售</text>
+</svg>`},
+      {name:'暖棕',sw:['#5C4033','#C17F4A','#FEF8F0'],
+       svg:`<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="280" fill="#FEF8F0"/>
+<rect width="520" height="52" fill="#5C4033"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FAF3E8">某美业连锁 · A 类案例</text>
+<text x="18" y="40" font-size="11" fill="#C4A882">美业 · 连锁门店 · 旗舰版 · 浙江杭州</text>
+<rect x="460" y="12" width="48" height="28" rx="5" fill="#C17F4A"/><text x="484" y="30" font-size="11" font-weight="700" fill="#FFF" text-anchor="middle">A 类</text>
+${[['核心问题','#C75B1A','会员体系运营缺失，老客复购率不足 15%，新客获取成本持续升高'],
+   ['解决方案','#8B6347','搭建会员积分 + 储值体系，配合碰碰贴引流，开通分销员激励'],
+   ['最终成果','#2A7A4A','月GMV从 8.2万增至 13.6万（+66%），会员复购率升至 38%']].map(([t,c,txt],i)=>{
+  const y=62+i*62;
+  return `<rect x="14" y="${y}" width="492" height="52" rx="5" fill="#FFF"/>
+<rect x="14" y="${y}" width="5" height="52" rx="2" fill="${c}"/>
+<text x="28" y="${y+18}" font-size="10" font-weight="700" fill="${c}">${t}</text>
+<text x="28" y="${y+36}" font-size="11" fill="#3A2010">${txt}</text>`;}).join('')}
+<rect x="14" y="256" width="492" height="20" rx="4" fill="#F5EBE0"/>
+<text x="18" y="270" font-size="10" fill="#A08060">可复制亮点：储值 + 积分双轮驱动  ·  适用行业：美业 / 餐饮 / 零售</text>
+</svg>`},
+      {name:'简灰',sw:['#333','#888','#F5F5F5'],
+       svg:`<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="280" fill="#FAFAFA"/>
+<rect width="520" height="52" fill="#333"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">某美业连锁 · A 类案例</text>
+<text x="18" y="40" font-size="11" fill="#999">美业 · 连锁门店 · 旗舰版 · 浙江杭州</text>
+<rect x="460" y="12" width="48" height="28" rx="5" fill="#555"/><text x="484" y="30" font-size="11" font-weight="700" fill="#FFF" text-anchor="middle">A 类</text>
+${[['核心问题','#E67E22','会员体系运营缺失，老客复购率不足 15%，新客获取成本持续升高'],
+   ['解决方案','#666','搭建会员积分 + 储值体系，配合碰碰贴引流，开通分销员激励'],
+   ['最终成果','#388E3C','月GMV从 8.2万增至 13.6万（+66%），会员复购率升至 38%']].map(([t,c,txt],i)=>{
+  const y=62+i*62;
+  return `<rect x="14" y="${y}" width="492" height="52" rx="5" fill="#FFF" stroke="#E8E8E8" stroke-width="1"/>
+<rect x="14" y="${y}" width="5" height="52" rx="2" fill="${c}"/>
+<text x="28" y="${y+18}" font-size="10" font-weight="700" fill="${c}">${t}</text>
+<text x="28" y="${y+36}" font-size="11" fill="#222">${txt}</text>`;}).join('')}
+<rect x="14" y="256" width="492" height="20" rx="4" fill="#F0F0F0"/>
+<text x="18" y="270" font-size="10" fill="#AAA">可复制亮点：储值 + 积分双轮驱动  ·  适用行业：美业 / 餐饮 / 零售</text>
+</svg>`},
+    ]
+  },
+
+  // ── 对外 ──
+  {
+    id:'achievement-card', n:'06', type:'out',
+    cn:'阶段成果卡', en:'Achievement Card',
+    scene:'向商家展示阶段运营成果 · 续费铺垫 · 增购前的成果回顾',
+    triggers:['成果 / 阶段汇报','增长 / 提升 / 相比之前','给商家看 / 展示','运营成果 / 数据亮点'],
+    themes:[
+      {name:'深蓝',sw:['#1A3F6B','#4FC3F7','#EEF5FF'],
+       svg:`<svg viewBox="0 0 520 250" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="250" fill="#1A3F6B"/>
+<text x="260" y="36" font-size="13" font-weight="700" fill="#FFF" text-anchor="middle">Q2 阶段运营成果</text>
+<text x="260" y="54" font-size="11" fill="#7AAAC8" text-anchor="middle">2026年4月—6月  ·  某餐饮连锁</text>
+${[['月均 GMV','+66%','8.2万→13.6万'],['会员复购率','+153%','15%→38%'],['分销员数量','+120%','10人→22人']].map(([l,big,sub],i)=>{
+  const x=30+i*165;
+  return `<rect x="${x}" y="68" width="150" height="88" rx="8" fill="#1F4E7A"/>
+<text x="${x+75}" y="104" font-size="26" font-weight="700" fill="#4FC3F7" text-anchor="middle">${big}</text>
+<text x="${x+75}" y="122" font-size="11" fill="#FFF" text-anchor="middle">${l}</text>
+<text x="${x+75}" y="146" font-size="10" fill="#7AAAC8" text-anchor="middle">${sub}</text>`;}).join('')}
+<rect x="30" y="170" width="460" height="1" fill="#2A5A8A"/>
+<text x="260" y="192" font-size="12" fill="#B0D4F0" text-anchor="middle">核心动作：会员积分体系上线 · 储值卡推广 · 分销员激励方案</text>
+<rect x="30" y="208" width="460" height="34" rx="6" fill="#4FC3F7"/>
+<text x="260" y="230" font-size="12" font-weight="700" fill="#1A3F6B" text-anchor="middle">建议下一步：升级至尊版，解锁更多营销工具</text>
+</svg>`},
+      {name:'暖白',sw:['#FFF','#1A3F6B','#E67E22'],
+       svg:`<svg viewBox="0 0 520 250" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="250" fill="#FFFFFF"/>
+<rect width="520" height="58" fill="#1A3F6B"/>
+<text x="260" y="28" font-size="13" font-weight="700" fill="#FFF" text-anchor="middle">Q2 阶段运营成果</text>
+<text x="260" y="46" font-size="11" fill="#7AAAC8" text-anchor="middle">2026年4月—6月  ·  某餐饮连锁</text>
+${[['月均 GMV','+66%','8.2万→13.6万'],['会员复购率','+153%','15%→38%'],['分销员数量','+120%','10人→22人']].map(([l,big,sub],i)=>{
+  const x=30+i*165;
+  return `<rect x="${x}" y="70" width="150" height="88" rx="8" fill="#F5F8FF" stroke="#E0E8FF" stroke-width="1"/>
+<text x="${x+75}" y="106" font-size="26" font-weight="700" fill="#1A3F6B" text-anchor="middle">${big}</text>
+<text x="${x+75}" y="124" font-size="11" fill="#333" text-anchor="middle">${l}</text>
+<text x="${x+75}" y="148" font-size="10" fill="#888" text-anchor="middle">${sub}</text>`;}).join('')}
+<rect x="30" y="172" width="460" height="1" fill="#EEE"/>
+<text x="260" y="194" font-size="12" fill="#666" text-anchor="middle">核心动作：会员积分体系上线 · 储值卡推广 · 分销员激励方案</text>
+<rect x="30" y="210" width="460" height="34" rx="6" fill="#E67E22"/>
+<text x="260" y="232" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">建议下一步：升级至尊版，解锁更多营销工具</text>
+</svg>`},
+      {name:'墨绿',sw:['#1A3A2A','#27AE8F','#F0FAF5'],
+       svg:`<svg viewBox="0 0 520 250" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="250" fill="#1A3A2A"/>
+<text x="260" y="36" font-size="13" font-weight="700" fill="#FFF" text-anchor="middle">Q2 阶段运营成果</text>
+<text x="260" y="54" font-size="11" fill="#7ABFA0" text-anchor="middle">2026年4月—6月  ·  某餐饮连锁</text>
+${[['月均 GMV','+66%','8.2万→13.6万'],['会员复购率','+153%','15%→38%'],['分销员数量','+120%','10人→22人']].map(([l,big,sub],i)=>{
+  const x=30+i*165;
+  return `<rect x="${x}" y="68" width="150" height="88" rx="8" fill="#1F5A3A"/>
+<text x="${x+75}" y="104" font-size="26" font-weight="700" fill="#27AE8F" text-anchor="middle">${big}</text>
+<text x="${x+75}" y="122" font-size="11" fill="#FFF" text-anchor="middle">${l}</text>
+<text x="${x+75}" y="146" font-size="10" fill="#7ABFA0" text-anchor="middle">${sub}</text>`;}).join('')}
+<rect x="30" y="170" width="460" height="1" fill="#2A5A3A"/>
+<text x="260" y="192" font-size="12" fill="#A0DFC0" text-anchor="middle">核心动作：会员积分体系上线 · 储值卡推广 · 分销员激励方案</text>
+<rect x="30" y="208" width="460" height="34" rx="6" fill="#27AE8F"/>
+<text x="260" y="230" font-size="12" font-weight="700" fill="#1A3A2A" text-anchor="middle">建议下一步：升级至尊版，解锁更多营销工具</text>
+</svg>`},
+    ]
+  },
+
+  {
+    id:'comparison-card', n:'07', type:'out',
+    cn:'方案对比卡', en:'Solution Comparison',
+    scene:'版本升级方案 · 报价对比 · 功能差异说明 · 增购推介',
+    triggers:['vs / 对比','旗舰版 / 至尊版','升级前 / 升级后','方案 A / 方案 B','功能差异'],
+    themes:[
+      {name:'蓝红',sw:['#1A4B8C','#8B1A1A','#F5F7FA'],
+       svg:`<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="260" fill="#F5F7FA"/>
+<text x="260" y="22" font-size="12" font-weight="700" fill="#1A2340" text-anchor="middle">方案对比 · 旗舰版 vs 至尊版</text>
+<rect x="14" y="32" width="240" height="30" rx="6" fill="#1A4B8C"/>
+<text x="134" y="51" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">旗舰版 · 当前</text>
+<rect x="266" y="32" width="240" height="30" rx="6" fill="#8B1A1A"/>
+<text x="386" y="51" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">至尊版 · 推荐升级</text>
+${[['月费','¥ 3,800','¥ 5,800'],['提成系数','5%','7.5%'],['营销插件','3 个','6 个（含SCRM）'],['专属顾问','无','有（月度巡检）'],['数据分析','基础看板','高级归因分析']].map(([dim,l,r],i)=>{
+  const y=70+i*34;
+  const even=i%2===0;
+  return `<rect x="14" y="${y}" width="240" height="28" rx="0" fill="${even?'#EEF5FF':'#FFF'}"/>
+<text x="26" y="${y+18}" font-size="11" fill="#666">${dim}</text>
+<text x="246" y="${y+18}" font-size="11" font-weight="600" fill="#1A4B8C" text-anchor="end">${l}</text>
+<rect x="266" y="${y}" width="240" height="28" fill="${even?'#FFF0F0':'#FFF'}"/>
+<text x="278" y="${y+18}" font-size="11" font-weight="600" fill="#8B1A1A">${r}</text>`;}).join('')}
+<rect x="14" y="240" width="492" height="14" rx="4" fill="#1A4B8C"/>
+<text x="260" y="251" font-size="10" fill="#FFF" text-anchor="middle">升级预期：月 GMV +20% · 年提成增加约 ¥ 4,200</text>
+</svg>`},
+      {name:'蓝绿',sw:['#1A5276','#1A6B4A','#F5F9FF'],
+       svg:`<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="260" fill="#F5F9FF"/>
+<text x="260" y="22" font-size="12" font-weight="700" fill="#1A2340" text-anchor="middle">方案对比 · 旗舰版 vs 至尊版</text>
+<rect x="14" y="32" width="240" height="30" rx="6" fill="#1A5276"/>
+<text x="134" y="51" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">旗舰版 · 当前</text>
+<rect x="266" y="32" width="240" height="30" rx="6" fill="#1A6B4A"/>
+<text x="386" y="51" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">至尊版 · 推荐升级</text>
+${[['月费','¥ 3,800','¥ 5,800'],['提成系数','5%','7.5%'],['营销插件','3 个','6 个（含SCRM）'],['专属顾问','无','有（月度巡检）'],['数据分析','基础看板','高级归因分析']].map(([dim,l,r],i)=>{
+  const y=70+i*34,even=i%2===0;
+  return `<rect x="14" y="${y}" width="240" height="28" fill="${even?'#EBF5FB':'#FFF'}"/>
+<text x="26" y="${y+18}" font-size="11" fill="#666">${dim}</text>
+<text x="246" y="${y+18}" font-size="11" font-weight="600" fill="#1A5276" text-anchor="end">${l}</text>
+<rect x="266" y="${y}" width="240" height="28" fill="${even?'#EEF8F3':'#FFF'}"/>
+<text x="278" y="${y+18}" font-size="11" font-weight="600" fill="#1A6B4A">${r}</text>`;}).join('')}
+<rect x="14" y="240" width="492" height="14" rx="4" fill="#1A5276"/>
+<text x="260" y="251" font-size="10" fill="#FFF" text-anchor="middle">升级预期：月 GMV +20% · 年提成增加约 ¥ 4,200</text>
+</svg>`},
+      {name:'简黑',sw:['#1A1A1A','#555','#F5F5F5'],
+       svg:`<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="260" fill="#FFF"/>
+<text x="260" y="22" font-size="12" font-weight="700" fill="#1A1A1A" text-anchor="middle">方案对比 · 旗舰版 vs 至尊版</text>
+<rect x="14" y="32" width="240" height="30" rx="6" fill="#333"/>
+<text x="134" y="51" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">旗舰版 · 当前</text>
+<rect x="266" y="32" width="240" height="30" rx="6" fill="#1A1A1A"/>
+<text x="386" y="51" font-size="12" font-weight="700" fill="#FFF" text-anchor="middle">至尊版 · 推荐升级</text>
+${[['月费','¥ 3,800','¥ 5,800'],['提成系数','5%','7.5%'],['营销插件','3 个','6 个（含SCRM）'],['专属顾问','无','有（月度巡检）'],['数据分析','基础看板','高级归因分析']].map(([dim,l,r],i)=>{
+  const y=70+i*34,even=i%2===0;
+  return `<rect x="14" y="${y}" width="240" height="28" fill="${even?'#F5F5F5':'#FFF'}"/>
+<text x="26" y="${y+18}" font-size="11" fill="#666">${dim}</text>
+<text x="246" y="${y+18}" font-size="11" font-weight="600" fill="#333" text-anchor="end">${l}</text>
+<rect x="266" y="${y}" width="240" height="28" fill="${even?'#F0F0F0':'#FFF'}"/>
+<text x="278" y="${y+18}" font-size="11" font-weight="700" fill="#1A1A1A">${r}</text>`;}).join('')}
+<rect x="14" y="240" width="492" height="14" rx="4" fill="#1A1A1A"/>
+<text x="260" y="251" font-size="10" fill="#FFF" text-anchor="middle">升级预期：月 GMV +20% · 年提成增加约 ¥ 4,200</text>
+</svg>`},
+    ]
+  },
+
+  {
+    id:'case-external', n:'08', type:'out',
+    cn:'行业案例卡', en:'Industry Case Card',
+    scene:'向商家分享同类成功案例 · 商机挖掘辅助 · 续费铺垫素材',
+    triggers:['案例分享 + 商家','同类 / 同行业','成功故事 / 标杆','给客户看的案例'],
+    themes:[
+      {name:'暖白',sw:['#FFF','#5C4033','#E67E22'],
+       svg:`<svg viewBox="0 0 520 240" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="240" fill="#FFF"/>
+<rect width="520" height="6" fill="#E67E22"/>
+<text x="18" y="32" font-size="10" font-weight="700" fill="#E67E22" letter-spacing="2">美业行业案例</text>
+<text x="18" y="58" font-size="18" font-weight="900" fill="#1A1A1A">连锁门店如何用会员体系</text>
+<text x="18" y="80" font-size="18" font-weight="900" fill="#1A1A1A">实现 GMV 翻倍增长</text>
+<text x="18" y="102" font-size="11" fill="#888">某美业连锁 · 浙江杭州 · 旗舰版 · 2025年案例</text>
+<rect x="18" y="116" width="484" height="1" fill="#EEE"/>
+${[['背景','18家门店，会员运营依赖导购人工，效率低'],['方案','积分+储值体系+碰碰贴引流+分销员激励'],['成果','GMV 8.2万→13.6万（+66%）· 复购率38%']].map(([t,v],i)=>{
+  const y=126+i*34;
+  return `<rect x="18" y="${y}" width="44" height="18" rx="4" fill="${tint(i===2?'#27AE8F':i===1?'#4361EE':'#888','22')}"/>
+<text x="40" y="${y+13}" font-size="9" font-weight="700" fill="${i===2?'#27AE8F':i===1?'#4361EE':'#666'}" text-anchor="middle">${t}</text>
+<text x="72" y="${y+13}" font-size="11" fill="${i===2?'#1A6B4A':'#333'}">${v}</text>`;}).join('')}
+<rect x="18" y="228" width="484" height="1" fill="#EEE"/>
+<text x="18" y="238" font-size="10" fill="#CCC">有赞客成团队提供  ·  仅供参考</text>
+</svg>`},
+      {name:'深色',sw:['#1C2B3A','#4FC3F7','#27AE8F'],
+       svg:`<svg viewBox="0 0 520 240" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="240" fill="#1C2B3A"/>
+<rect width="520" height="6" fill="#4FC3F7"/>
+<text x="18" y="32" font-size="10" font-weight="700" fill="#4FC3F7" letter-spacing="2">美业行业案例</text>
+<text x="18" y="58" font-size="18" font-weight="900" fill="#FFF">连锁门店如何用会员体系</text>
+<text x="18" y="80" font-size="18" font-weight="900" fill="#FFF">实现 GMV 翻倍增长</text>
+<text x="18" y="102" font-size="11" fill="#607080">某美业连锁 · 浙江杭州 · 旗舰版 · 2025年案例</text>
+<rect x="18" y="116" width="484" height="1" fill="#2A3A4A"/>
+${[['背景','18家门店，会员运营依赖导购人工，效率低'],['方案','积分+储值体系+碰碰贴引流+分销员激励'],['成果','GMV 8.2万→13.6万（+66%）· 复购率38%']].map(([t,v],i)=>{
+  const y=126+i*34;
+  return `<rect x="18" y="${y}" width="44" height="18" rx="4" fill="${tint(i===2?'#27AE8F':i===1?'#4FC3F7':'#607080','33')}"/>
+<text x="40" y="${y+13}" font-size="9" font-weight="700" fill="${i===2?'#27AE8F':i===1?'#4FC3F7':'#AAA'}" text-anchor="middle">${t}</text>
+<text x="72" y="${y+13}" font-size="11" fill="${i===2?'#4FC3A1':'#CCC'}">${v}</text>`;}).join('')}
+<text x="18" y="238" font-size="10" fill="#4A5A6A">有赞客成团队提供  ·  仅供参考</text>
+</svg>`},
+      {name:'清蓝',sw:['#EBF5FB','#1A5276','#2E86C1'],
+       svg:`<svg viewBox="0 0 520 240" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="240" fill="#EBF5FB"/>
+<rect width="520" height="6" fill="#2E86C1"/>
+<text x="18" y="32" font-size="10" font-weight="700" fill="#2E86C1" letter-spacing="2">美业行业案例</text>
+<text x="18" y="58" font-size="18" font-weight="900" fill="#1A2340">连锁门店如何用会员体系</text>
+<text x="18" y="80" font-size="18" font-weight="900" fill="#1A2340">实现 GMV 翻倍增长</text>
+<text x="18" y="102" font-size="11" fill="#7AAAC8">某美业连锁 · 浙江杭州 · 旗舰版 · 2025年案例</text>
+<rect x="18" y="116" width="484" height="1" fill="#C8DFF0"/>
+${[['背景','18家门店，会员运营依赖导购人工，效率低'],['方案','积分+储值体系+碰碰贴引流+分销员激励'],['成果','GMV 8.2万→13.6万（+66%）· 复购率38%']].map(([t,v],i)=>{
+  const y=126+i*34;
+  return `<rect x="18" y="${y}" width="44" height="18" rx="4" fill="${tint(i===2?'#27AE8F':i===1?'#2E86C1':'#AAA','22')}"/>
+<text x="40" y="${y+13}" font-size="9" font-weight="700" fill="${i===2?'#1A6B4A':i===1?'#1A5276':'#666'}" text-anchor="middle">${t}</text>
+<text x="72" y="${y+13}" font-size="11" fill="${i===2?'#1A6B4A':'#1A2340'}">${v}</text>`;}).join('')}
+<text x="18" y="238" font-size="10" fill="#AAA">有赞客成团队提供  ·  仅供参考</text>
+</svg>`},
+    ]
+  },
+
+  {
+    id:'project-summary', n:'09', type:'out',
+    cn:'项目阶段卡', en:'Project Summary',
+    scene:'向商家同步交付进度 · 项目阶段性总结 · 节点完成确认',
+    triggers:['项目进度 / 阶段总结','已完成 / 进行中 / 待开始','给商家的交付汇报','里程碑完成'],
+    themes:[
+      {name:'深蓝',sw:['#1C2B3A','#4FC3F7','#27AE8F'],
+       svg:`<svg viewBox="0 0 520 250" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="250" fill="#F0F4FA"/>
+<rect width="520" height="50" fill="#1C2B3A"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">交付进度同步</text>
+<text x="18" y="40" font-size="11" fill="#90A4AE">某餐饮连锁  ·  旗舰版  ·  截至 2026-06-15</text>
+<text x="492" y="30" font-size="11" fill="#4FC3F7" text-anchor="end">总进度</text>
+<text x="510" y="46" font-size="18" font-weight="700" fill="#4FC3F7" text-anchor="end">67%</text>
+${[['✓ 已完成','#27AE8F',['店铺认证 · 装修上线','会员积分体系开通','碰碰贴配置完成']],
+   ['→ 进行中','#E67E22',['分销员体系搭建中','SCRM 功能培训']],
+   ['○ 待开始','#90A4AE',['数据复盘 + 调优']]].map(([t,c,items],i)=>{
+  const x=14+i*168,w=156;
+  return `<rect x="${x}" y="60" width="${w}" height="182" rx="6" fill="#FFF"/>
+<rect x="${x}" y="60" width="${w}" height="28" rx="6" fill="${tint(c,'18')}"/>
+<text x="${x+12}" y="78" font-size="11" font-weight="700" fill="${c}">${t}</text>
+${items.map((item,j)=>`<rect x="${x+10}" y="${88+j*40}" width="${w-20}" height="32" rx="4" fill="#F8F9FC"/>
+<text x="${x+18}" y="${108+j*40}" font-size="11" fill="#2C3E50">${item}</text>`).join('')}`;}).join('')}
+</svg>`},
+      {name:'暖白',sw:['#FFF','#1A3F6B','#E67E22'],
+       svg:`<svg viewBox="0 0 520 250" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="250" fill="#FFF"/>
+<rect width="520" height="50" fill="#1A3F6B"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">交付进度同步</text>
+<text x="18" y="40" font-size="11" fill="#7AAAC8">某餐饮连锁  ·  旗舰版  ·  截至 2026-06-15</text>
+<text x="492" y="30" font-size="11" fill="#E67E22" text-anchor="end">总进度</text>
+<text x="510" y="46" font-size="18" font-weight="700" fill="#E67E22" text-anchor="end">67%</text>
+${[['✓ 已完成','#27AE60',['店铺认证 · 装修上线','会员积分体系开通','碰碰贴配置完成']],
+   ['→ 进行中','#E67E22',['分销员体系搭建中','SCRM 功能培训']],
+   ['○ 待开始','#AAA',['数据复盘 + 调优']]].map(([t,c,items],i)=>{
+  const x=14+i*168,w=156;
+  return `<rect x="${x}" y="60" width="${w}" height="182" rx="6" fill="#FAFAFA" stroke="#E8E8E8" stroke-width="1"/>
+<rect x="${x}" y="60" width="${w}" height="28" rx="6" fill="${tint(c,'18')}"/>
+<text x="${x+12}" y="78" font-size="11" font-weight="700" fill="${c}">${t}</text>
+${items.map((item,j)=>`<rect x="${x+10}" y="${88+j*40}" width="${w-20}" height="32" rx="4" fill="#FFF"/>
+<text x="${x+18}" y="${108+j*40}" font-size="11" fill="#333">${item}</text>`).join('')}`;}).join('')}
+</svg>`},
+      {name:'简灰',sw:['#F5F5F5','#333','#888'],
+       svg:`<svg viewBox="0 0 520 250" xmlns="http://www.w3.org/2000/svg">
+<rect width="520" height="250" fill="#FAFAFA"/>
+<rect width="520" height="50" fill="#333"/>
+<text x="18" y="22" font-size="13" font-weight="700" fill="#FFF">交付进度同步</text>
+<text x="18" y="40" font-size="11" fill="#999">某餐饮连锁  ·  旗舰版  ·  截至 2026-06-15</text>
+<text x="492" y="30" font-size="11" fill="#AAA" text-anchor="end">总进度</text>
+<text x="510" y="46" font-size="18" font-weight="700" fill="#FFF" text-anchor="end">67%</text>
+${[['✓ 已完成','#388E3C',['店铺认证 · 装修上线','会员积分体系开通','碰碰贴配置完成']],
+   ['→ 进行中','#888',['分销员体系搭建中','SCRM 功能培训']],
+   ['○ 待开始','#CCC',['数据复盘 + 调优']]].map(([t,c,items],i)=>{
+  const x=14+i*168,w=156;
+  return `<rect x="${x}" y="60" width="${w}" height="182" rx="6" fill="#FFF" stroke="#E8E8E8" stroke-width="1"/>
+<rect x="${x}" y="60" width="${w}" height="28" rx="6" fill="${tint(c,'15')}"/>
+<text x="${x+12}" y="78" font-size="11" font-weight="700" fill="${c}">${t}</text>
+${items.map((item,j)=>`<rect x="${x+10}" y="${88+j*40}" width="${w-20}" height="32" rx="4" fill="#F5F5F5"/>
+<text x="${x+18}" y="${108+j*40}" font-size="11" fill="#333">${item}</text>`).join('')}`;}).join('')}
+</svg>`},
+    ]
+  },
+];
+
+// ─── STATE ──────────────────────────────────────────
+const activeTheme = {};
+LAYOUTS.forEach(l => activeTheme[l.id] = 0);
+
+// ─── RENDER ─────────────────────────────────────────
+function renderGrid(type){
+  const gridId = `grid-${type}`;
+  const layouts = LAYOUTS.filter(l=>l.type===type);
+  document.getElementById(gridId).innerHTML = layouts.map(l=>`
+    <div class="card" id="card-${l.id}">
+      <div class="card-inner">
+        <div class="card-header">
+          <span class="num">#${l.n}</span>
+          <span class="${l.type==='in'?'type-tag-in':'type-tag-out'}">${l.type==='in'?'对内':'对外'}</span>
+        </div>
+        <div class="name-cn">${l.cn}</div>
+        <div class="name-en">${l.en}</div>
+        <div class="scene">${l.scene}</div>
+        <div class="scene-tags">${l.triggers.map(t=>`<span class="scene-tag">${t}</span>`).join('')}</div>
+        <div class="theme-row">
+          <span class="theme-label">配色</span>
+          <div class="theme-opts">
+            ${l.themes.map((t,i)=>`
+              <button class="theme-opt ${i===0?'active':''}" onclick="switchTheme('${l.id}',${i})">
+                <div class="swatches">${t.sw.map(c=>`<span class="sw" style="background:${c}"></span>`).join('')}</div>
+                <span class="theme-opt-name">${t.name}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="preview" id="preview-${l.id}">${l.themes[0].svg}</div>
+    </div>
+  `).join('');
+}
+
+function switchTheme(id, ti){
+  const layout = LAYOUTS.find(l=>l.id===id);
+  activeTheme[id] = ti;
+  document.getElementById(`preview-${id}`).innerHTML = layout.themes[ti].svg;
+  document.querySelectorAll(`#card-${id} .theme-opt`).forEach((btn,i)=>{
+    btn.classList.toggle('active', i===ti);
+  });
+}
+
+function switchTab(type, el){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById(`tab-${type}`).classList.add('active');
+}
+
+renderGrid('in');
+renderGrid('out');
+</script>
+</body>
+</html>
